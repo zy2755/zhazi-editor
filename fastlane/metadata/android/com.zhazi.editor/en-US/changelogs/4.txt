@@ -1,0 +1,2 @@
+全新品牌图标：不规则爆芒 + 冲击波回声 + 飞散词块，自适应图标兼容单色主题；README 重构：目录导航、安装对照表、品牌图标章节。
+New brand icon: irregular comic burst with shockwave echo and flying word chips (adaptive + monochrome-safe); README restructured with contents nav, install table and branding section.
