@@ -6,6 +6,7 @@ import com.zhazi.editor.docx.DocxZip
 import com.zhazi.editor.docx.FontPatch
 import com.zhazi.editor.docx.RprOps
 import com.zhazi.editor.docx.Segmenter
+import com.zhazi.editor.docx.VMerge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -32,11 +33,67 @@ class EngineTest {
     @Test
     fun `解析 - 段落数与文本`() {
         val doc = DocxParser.parse(originalXml)
-        assertEquals(5, doc.paragraphs.size)
+        assertEquals(6, doc.paragraphs.size)
         assertEquals("保留适量空白。帽子、发饰等标志性部件应完整呈现。", doc.paragraphs[0].text)
         assertEquals("采用潦草、简省的粗蜡笔与油画棒画法，像随手快速画出的可爱小涂鸦。", doc.paragraphs[1].text)
         assertEquals("轮廓用\t粗重、不规则的黑色笔触。", doc.paragraphs[2].text)
         assertEquals("  A&B <测试> 尾部空格 ", doc.paragraphs[4].text)
+        assertNull(doc.paragraphs[4].table)
+    }
+
+    // ---- 表格（只读展示） ----
+
+    private fun sampleTable() = DocxParser.parse(originalXml).paragraphs[5].table!!
+
+    @Test
+    fun `表格 - 行列数与单元格文本`() {
+        val table = sampleTable()
+        assertEquals(4, table.rowCount)
+        assertEquals(3, table.colCount)
+        assertEquals(listOf(1600, 3400, 2200), table.colWidthsTwips)
+        assertEquals("项目", table.rows[0][0].text)
+        assertEquals("标准", table.rows[0][1].text)
+        assertEquals("主题蓝 3D7EFF", table.rows[1][1].text)
+        assertEquals("第二行", table.rows[3][1].text)
+        // 空单元格仍占位
+        assertEquals("", table.rows[3][0].text)
+    }
+
+    @Test
+    fun `表格 - 横向与纵向合并标记`() {
+        val table = sampleTable()
+        assertEquals(2, table.rows[1][1].gridSpan)
+        assertEquals(VMerge.RESTART, table.rows[2][0].vMerge)
+        assertEquals(VMerge.CONTINUE, table.rows[3][0].vMerge)
+        assertEquals(VMerge.NONE, table.rows[0][0].vMerge)
+    }
+
+    @Test
+    fun `表格 - 单元格run全部受保护`() {
+        val runs = sampleTable().rows.flatten().flatMap { it.blocks }.flatMap { it.runs }
+        assertTrue(runs.isNotEmpty())
+        assertTrue("表格里的 run 必须全部只读", runs.none { it.editable })
+    }
+
+    @Test
+    fun `表格 - 单元格保留run显式格式`() {
+        val table = sampleTable()
+        val header = table.rows[0][0].blocks[0].runs[0]
+        assertEquals(true, RprOps.readFmt(RprOps.parseChildren(header.rprXml)).bold)
+        val blue = table.rows[1][1].blocks[0].runs[0]
+        assertEquals("3D7EFF", RprOps.readFmt(RprOps.parseChildren(blue.rprXml)).colorHex)
+    }
+
+    @Test
+    fun `表格 - 对表格段落应用格式不产生任何改动`() {
+        val doc = DocxParser.parse(originalXml)
+        val idx = doc.paragraphs.indexOfFirst { it.table != null }
+        assertEquals(5, idx)
+        val label = doc.paragraphs[idx].text
+        val newXml = DocxEditor.applyFormat(
+            doc, idx, 0, label.length, FontPatch(colorHex = "FF0000", bold = true)
+        )
+        assertEquals("表格必须字节级不变", originalXml, newXml)
     }
 
     @Test

@@ -61,6 +61,7 @@ import com.zhazi.editor.docx.RunFmt
 import com.zhazi.editor.docx.Segmenter
 import com.zhazi.editor.ui.FormatSheet
 import com.zhazi.editor.ui.ParaChips
+import com.zhazi.editor.ui.TableGrid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -484,11 +485,11 @@ private fun ParaCard(state: EditorState, doc: DocxDocument, pi: Int) {
         color = Color(0xFF1E1E1E),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Box(Modifier.padding(10.dp)) {
-            if (para.text.isEmpty()) {
-                Spacer(Modifier.height(8.dp))
-            } else {
-                ParaChips(
+        Box(Modifier.padding(if (para.table != null) 8.dp else 10.dp)) {
+            when {
+                para.table != null -> TableGrid(para.table)
+                para.text.isEmpty() -> Spacer(Modifier.height(8.dp))
+                else -> ParaChips(
                     para = para,
                     chips = chips,
                     selChips = if (state.selPara == pi) state.selChips else emptySet(),

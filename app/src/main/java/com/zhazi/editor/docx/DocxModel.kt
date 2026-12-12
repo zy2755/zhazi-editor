@@ -13,10 +13,41 @@ class RunRef(
     val rprXml: String?,    // 原始 <w:rPr>…</w:rPr> 片段（含标签），可为 null
 )
 
+/** 单元格内的一段文字；其中 run 一律受保护（editable = false），只读展示 */
+class CellBlock(val text: String, val runs: List<RunRef>)
+
+/** 纵向合并标记：restart = 合并起始格，continue = 被合并掉的续接格 */
+enum class VMerge { NONE, RESTART, CONTINUE }
+
+class TableCell(
+    val gridSpan: Int,          // 横跨列数（w:gridSpan），1 = 不跨列
+    val vMerge: VMerge,
+    val blocks: List<CellBlock>,
+) {
+    val text: String = blocks.joinToString("\n") { it.text }
+}
+
+/**
+ * 只读表格模型。表格内所有 run 的 editable 恒为 false，
+ * DocxEditor 的补丁循环会跳过它们，因此展示表格不会写入任何字节。
+ */
+class TableRef(
+    val rows: List<List<TableCell>>,
+    val colWidthsTwips: List<Int>?,   // w:tblGrid 列宽；null = 等宽
+) {
+    val rowCount: Int get() = rows.size
+
+    /** 表格列数：取各行 gridSpan 之和的最大值 */
+    val colCount: Int = rows.maxOfOrNull { row -> row.sumOf { it.gridSpan } } ?: 0
+
+    val isEmpty: Boolean get() = rowCount == 0 || colCount == 0
+}
+
 class Paragraph(
     val xmlStart: Int,
     val xmlEnd: Int,
     val runs: List<RunRef>,
+    val table: TableRef? = null,
 ) {
     val text: String = runs.joinToString("") { it.text }
 
@@ -57,7 +88,7 @@ object DocxParser {
         for (b in body.children) {
             when (b.name) {
                 "w:p" -> paras.add(parseParagraph(xml, b))
-                "w:tbl" -> paras.add(placeholder(xml, b, "［表格 · 暂不支持编辑］"))
+                "w:tbl" -> paras.add(parseTableParagraph(xml, b))
                 "w:sdt" -> paras.add(placeholder(xml, b, "［内容控件 · 暂不支持编辑］"))
             }
         }
@@ -115,6 +146,89 @@ object DocxParser {
             }
         }
         return Paragraph(pEl.start, pEl.end, runs)
+    }
+
+    // ---- 表格（只读） ----
+
+    private fun parseTableParagraph(xml: String, tblEl: El): Paragraph {
+        val table = parseTable(xml, tblEl)
+        val label = if (table.isEmpty) "［空表格］"
+        else "［表格 ${table.rowCount} 行 × ${table.colCount} 列 · 只读］"
+        return Paragraph(
+            tblEl.start, tblEl.end,
+            listOf(RunRef(tblEl.start, tblEl.end, label, editable = false, rprXml = null)),
+            table = table,
+        )
+    }
+
+    private fun parseTable(xml: String, tblEl: El): TableRef {
+        var cols: List<Int>? = null
+        val rows = ArrayList<List<TableCell>>()
+        for (c in flatten(tblEl.children)) {
+            when (c.name) {
+                "w:tblGrid" -> cols = c.children
+                    .filter { it.name == "w:gridCol" }
+                    .mapNotNull { RprOps.attrVal(xml.substring(it.start, it.end), "w:w")?.toIntOrNull() }
+                    .takeIf { it.isNotEmpty() }
+                "w:tr" -> {
+                    val cells = flatten(c.children)
+                        .filter { it.name == "w:tc" }
+                        .map { parseCell(xml, it) }
+                    if (cells.isNotEmpty()) rows.add(cells)
+                }
+            }
+        }
+        return TableRef(rows, cols)
+    }
+
+    private fun parseCell(xml: String, tcEl: El): TableCell {
+        var span = 1
+        var vMerge = VMerge.NONE
+        val blocks = ArrayList<CellBlock>()
+        for (c in tcEl.children) {
+            when (c.name) {
+                "w:tcPr" -> for (pr in c.children) {
+                    val raw = xml.substring(pr.start, pr.end)
+                    when (pr.name) {
+                        "w:gridSpan" -> RprOps.attrVal(raw, "w:val")?.toIntOrNull()
+                            ?.let { if (it > 0) span = it }
+                        // <w:vMerge w:val="restart"/> 为合并起始；无 val 或 val="continue" 为续接
+                        "w:vMerge" -> vMerge =
+                            if (RprOps.attrVal(raw, "w:val") == "restart") VMerge.RESTART else VMerge.CONTINUE
+                    }
+                }
+                "w:p" -> blocks.add(parseCellBlock(xml, c))
+                "w:tbl" -> blocks.add(
+                    CellBlock("［嵌套表格］", listOf(RunRef(c.start, c.end, "［嵌套表格］", false, null)))
+                )
+            }
+        }
+        if (blocks.isEmpty()) blocks.add(CellBlock("", emptyList()))
+        return TableCell(span, vMerge, blocks)
+    }
+
+    private fun parseCellBlock(xml: String, pEl: El): CellBlock {
+        val runs = ArrayList<RunRef>()
+        for (c in pEl.children) {
+            when {
+                c.name == "w:r" -> addRun(xml, c, runs, protected = true)
+                c.name in PROTECTED_CONTAINERS ->
+                    c.children.filter { it.name == "w:r" }.forEach { addRun(xml, it, runs, protected = true) }
+            }
+        }
+        return CellBlock(runs.joinToString("") { it.text }, runs)
+    }
+
+    /** 摊平 w:sdt / w:sdtContent 之类的内容控件包装层 */
+    private fun flatten(children: List<El>): List<El> {
+        val out = ArrayList<El>()
+        for (c in children) {
+            when (c.name) {
+                "w:sdt" -> out.addAll(flatten(c.children.filter { it.name == "w:sdtContent" }.flatMap { it.children }))
+                else -> out.add(c)
+            }
+        }
+        return out
     }
 
     private fun addRun(xml: String, rEl: El, out: MutableList<RunRef>, protected: Boolean) {
