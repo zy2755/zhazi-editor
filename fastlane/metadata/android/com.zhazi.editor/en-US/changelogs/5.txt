@@ -1,0 +1,2 @@
+表格终于能看了：文档里的表格按列宽渲染成只读网格，单元格保留原有的颜色、字号、加粗与高亮；支持横向合并与纵向合并，宽表可横向拖动，超过 200 行只显示前 200 行。表格仍不可选中、不可编辑，保存时表格内的字节完全不动。另加 GitHub Actions 持续构建与单元测试。
+Tables now render as read-only grids with column widths and per-run formatting (color / size / bold / highlight), including horizontal and vertical merges; wide tables scroll sideways and very long tables cap at 200 rows. Table content stays untouched byte-for-byte on save. Added GitHub Actions CI.

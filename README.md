@@ -3,7 +3,8 @@
 <img src="fastlane/metadata/android/com.zhazi.editor/icon.png" width="112" align="right" alt="炸字编辑图标：蓝色底上炸开的白色星芒与飞散词块">
 
 [![Release](https://img.shields.io/github/v/release/zy2755/zhazi-editor)](https://github.com/zy2755/zhazi-editor/releases/latest)
-[![Tests](https://img.shields.io/badge/unit%20tests-18%2F18-brightgreen)](app/src/test/java/com/zhazi/editor/EngineTest.kt)
+[![CI](https://github.com/zy2755/zhazi-editor/actions/workflows/ci.yml/badge.svg)](https://github.com/zy2755/zhazi-editor/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/unit%20tests-25%2F25-brightgreen)](app/src/test/java/com/zhazi/editor/EngineTest.kt)
 [![License](https://img.shields.io/badge/license-MIT%2FApache--2.0-blue)](#许可-license)
 [![Install with Obtainium](https://img.shields.io/badge/Obtainium-Install-4CAF50)](https://github.com/ImranR98/Obtainium)
 
@@ -33,12 +34,13 @@
 
 ## 界面预览 Screenshots
 
-| 词块流（原格式可见） | 点选词块 + 工具栏 | 应用红色后 | 格式刷连刷 | 长按合并块 | Word 式菜单 + 拖选 | 字体颜色色板 |
-| --- | --- | --- | --- | --- | --- | --- |
-| ![](docs/screenshot-chips.png) | ![](docs/screenshot-select.png) | ![](docs/screenshot-applied.png) | ![](docs/screenshot-brush.png) | ![](docs/screenshot-merge.png) | ![](docs/screenshot-sheet-drag.png) | ![](docs/screenshot-palette.png) |
+| 词块流（原格式可见） | 点选词块 + 工具栏 | 应用红色后 | 格式刷连刷 | 长按合并块 | Word 式菜单 + 拖选 | 字体颜色色板 | 表格只读渲染 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| ![](docs/screenshot-chips.png) | ![](docs/screenshot-select.png) | ![](docs/screenshot-applied.png) | ![](docs/screenshot-brush.png) | ![](docs/screenshot-merge.png) | ![](docs/screenshot-sheet-drag.png) | ![](docs/screenshot-palette.png) | ![](docs/screenshot-table.png) |
 
 以上为模拟器实拍：注意红色"保留"、加粗"潦草"、灰色受保护的"粗重"（含 tab 的 run 不可编辑）；
-格式刷截图里"涂鸦"已被刷成源词块"保留"的红字+小字号。
+格式刷截图里"涂鸦"已被刷成源词块"保留"的红字+小字号；最后一图是表格：表头加粗、跨两列的蓝色"主题蓝 3D7EFF"、
+"纵向合并"只显示起始格（续接格留空），表格整体只读。
 
 ## 功能 Features
 
@@ -56,6 +58,13 @@
 - 字体颜色：Word 式主题色 10×6 网格 + 恢复原色
 - 突出显示：OOXML 15 命名色板 + 无高亮
 - 常用中英文字体 + 恢复原字体；清除全部显式字符格式
+
+**表格：只读展示**
+
+- 文档里的表格不再是一句"暂不支持"，而是按 `w:tblGrid` 列宽渲染成网格，单元格文字保留原有颜色 / 字号 / 加粗 / 高亮
+- 横向合并（`w:gridSpan`）按跨列宽度显示；纵向合并（`w:vMerge`）起始格显示内容，续接格留空
+- 列多或表宽超出屏幕时可横向拖动；超过 200 行只渲染前 200 行并提示总行数
+- 表格**不可选中、不可编辑**，保存时表格内的字节完全不动
 
 **效率与安全**
 
@@ -92,12 +101,14 @@ Release 签名密钥生成、`local.properties` 配置、构建与签名验证�
 | `docx/DocxEditor.kt` | 格式补丁 → 拆 run → 逐个 splice 回 XML；docx zip 读写 |
 | `docx/Segmenter.kt` | ICU 分词 → 词块区间（含强制拆分与长块降级） |
 | `ui/Chips.kt` | 词块流渲染（颜色/字号/加粗直接反映在词块上） |
+| `ui/TableGrid.kt` | 表格只读网格（列宽比例、跨列合并、单元格 run 格式） |
 | `ui/FormatBar.kt` | 底部格式工具栏 |
 | `MainActivity.kt` | 状态、SAF 文件读写、段落列表 |
 
 安全策略：
 
-- 只"理解" `w:p > w:r (rPr + t)` 的普通文本 run；表格、图片、超链接文本、含 tab/域的 run 一律受保护（灰色词块），编辑永不触碰它们的原始 XML
+- 只"理解" `w:p > w:r (rPr + t)` 的普通文本 run；图片、超链接文本、含 tab/域的 run 一律受保护（灰色词块），编辑永不触碰它们的原始 XML
+- 表格解析成只读模型：单元格内的 run 全部标记为受保护，格式补丁循环会跳过它们，因此展示表格不会写入任何字节
 - 保存 = 原始 zip 逐条目复制 + 仅替换 `word/document.xml`；XML 中未被改动的字节（书签、proofErr、sectPr、样式引用……）全部原样保留
 - rPr 新增标签按 CT_RPr 规范顺序插入，避免 Word 报"内容有问题"
 
@@ -109,13 +120,16 @@ docx 引擎（`docx/` 包）是纯 Kotlin，单元测试跑在桌面 JVM 上：
 ./gradlew :app:testDebugUnitTest
 ```
 
-覆盖（18/18 通过）：
+覆盖（25/25 通过）：
 
 - 解析：段落/run、实体解码、tab 受保护
+- 表格：行列与单元格文本、`gridSpan` / `vMerge` 标记、单元格 run 全部受保护、单元格保留显式格式、对表格段落应用格式字节级不变
 - 分词：覆盖首尾、拆字、长块降级
 - 格式化：段内、跨 run 拆分、保留原字号、清除格式、空补丁恒等、受保护 run 跳过、格式刷语义
 - 词块定制：拆分/合并、受保护拒绝、选择清除
 - zip 回写：其余条目字节一致、输出 XML 可被标准解析器解析、可重新解析
+
+提交与 PR 由 GitHub Actions 跑同一套测试（构建 + 单测 + 产出 debug APK），见 [.github/workflows/ci.yml](.github/workflows/ci.yml)。
 
 ## 渠道分发 Distribution
 
@@ -141,6 +155,7 @@ adb shell am start -n com.zhazi.editor/.MainActivity --es debug_path t.docx
 ## 当前限制与方向 Roadmap
 
 - 不支持修改文本内容本身（只做格式化）；不支持表格内编辑、页眉页脚、样式表
+- 表格只读展示：纵向合并只做"续接格留空"（不做真实跨行高度），不复刻边框样式、单元格内边距与行高；嵌套表格显示为占位
 - 词块外观不反映文档字体（设备上缺少宋体等字体文件），字体名只在底部菜单中显示；未改动的 run 字体永远字节级不变
 - 段落样式（样式表继承）不解析，"继承"显示的是"无显式设置"；旧版 .doc 格式暂不支持，请先另存为 .docx
 - 词块视图不分页、不显示图片；`w:sdt` 内容控件内的段落不显示
