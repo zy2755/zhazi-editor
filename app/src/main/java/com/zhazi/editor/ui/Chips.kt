@@ -26,6 +26,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -61,6 +63,20 @@ internal fun safeColor(hex: String?): Color? {
     if (h.length != 6) return null
     val v = h.toLongOrNull(16) ?: return null
     return Color(0xFF000000 or v)
+}
+
+/**
+ * 显示层保证前景在背景上可读。文档里常见的显式黑字（w:color=000000）
+ * 直接画在深色词块上会几乎看不见；浅色高亮上的浅字同理。对比度不足时
+ * 向亮/暗目标混合提亮或压暗，只影响显示，不写回任何文档字节。
+ */
+internal fun ensureContrast(bg: Color, fg: Color): Color {
+    val lb = bg.luminance()
+    val lf = fg.luminance()
+    val contrast = (maxOf(lb, lf) + 0.05f) / (minOf(lb, lf) + 0.05f)
+    if (contrast >= 4.5f) return fg
+    val target = if (lb > 0.5f) Color(0xFF141414) else Color(0xFFF2F2F2)
+    return lerp(fg, target, 0.72f)
 }
 
 private fun highlightColor(name: String?): Color? =
@@ -197,7 +213,7 @@ private fun ChipView(
     val fg = when {
         selected -> Color.White
         !editable -> ProtectedFg
-        else -> safeColor(fmt?.colorHex) ?: ChipFg
+        else -> ensureContrast(bg, safeColor(fmt?.colorHex) ?: ChipFg)
     }
     val size = fmt?.sizeHp?.let { (it / 2f).coerceIn(9f, 26f).sp } ?: 17.sp
     val weight = if (fmt?.bold == true) FontWeight.Bold else FontWeight.Normal

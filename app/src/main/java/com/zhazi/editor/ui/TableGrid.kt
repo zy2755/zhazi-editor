@@ -141,9 +141,11 @@ private fun RunRef.spanStyle(): SpanStyle {
         if (fmt.underline == true) TextDecoration.Underline else null,
         if (fmt.strike == true) TextDecoration.LineThrough else null,
     )
+    val base = safeColor(fmt.colorHex)
+        ?: if (highlight != Color.Unspecified) TableFgOnHighlight else TableFg
+    val effBg = if (highlight != Color.Unspecified) highlight else TableCellBg
     return SpanStyle(
-        color = safeColor(fmt.colorHex)
-            ?: if (highlight != Color.Unspecified) TableFgOnHighlight else TableFg,
+        color = ensureContrast(effBg, base),
         fontSize = (fmt.sizeHp?.let { (it / 2f).coerceIn(9f, 26f) } ?: BASE_SIZE_SP).sp,
         fontWeight = if (fmt.bold == true) FontWeight.Bold else FontWeight.Normal,
         fontStyle = if (fmt.italic == true) FontStyle.Italic else FontStyle.Normal,

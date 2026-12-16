@@ -1,0 +1,2 @@
+修复深色模式下文档文字看不清的问题：docx 里显式写为纯黑的文字（题库类文档常见）现在会在显示层自动提亮以保证可读性，表格文字同样适配；不修改任何文档内容。
+Fix unreadable text in dark mode: runs explicitly colored pure black (common in question-bank documents) are now auto-lightened at the display layer for contrast, including table text; document bytes remain untouched.
