@@ -1,11 +1,11 @@
 package com.zhazi.editor.ui
 
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -34,11 +34,19 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zhazi.editor.docx.Paragraph
 import com.zhazi.editor.docx.RunFmt
 import com.zhazi.editor.docx.RprOps
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 val ChipBg = Color(0xFF292929)
@@ -192,7 +200,55 @@ fun ParaChips(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+/**
+ * 替代 combinedClickable 的自定义手势。combinedClickable 一旦提供 onDoubleClick，
+ * 就会把单击延迟到双击判定窗口结束（默认约 300ms）才触发，导致点选/取消明显卡顿。
+ * 这里让单击在手指抬起时立即触发；双击在第二次点击时触发（第一次仍算一次单击）；
+ * 长按在按住超时后触发。
+ */
+private fun Modifier.chipGestures(
+    onTap: () -> Unit,
+    onDoubleTap: () -> Unit,
+    onLongPress: () -> Unit,
+): Modifier = pointerInput(Unit) {
+    coroutineScope {
+        var hasLastTap = false
+        var lastUpTime = 0L
+        var lastUpPos = Offset.Zero
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            down.consume()
+            var longPressed = false
+            val longPressJob = launch {
+                delay(viewConfiguration.longPressTimeoutMillis)
+                longPressed = true
+                onLongPress()
+            }
+            val up = waitForUpOrCancellation()
+            longPressJob.cancel()
+            if (longPressed) return@awaitEachGesture
+            val release = up ?: return@awaitEachGesture // 被滚动等取消
+            release.consume()
+            if ((release.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                return@awaitEachGesture
+            }
+            val now = release.uptimeMillis
+            val isDouble = hasLastTap &&
+                (now - lastUpTime) <= viewConfiguration.doubleTapTimeoutMillis &&
+                (release.position - lastUpPos).getDistance() <= viewConfiguration.touchSlop
+            if (isDouble) {
+                hasLastTap = false
+                onDoubleTap()
+            } else {
+                hasLastTap = true
+                lastUpTime = now
+                lastUpPos = release.position
+                onTap()
+            }
+        }
+    }
+}
+
 @Composable
 private fun ChipView(
     text: String,
@@ -227,11 +283,16 @@ private fun ChipView(
         Modifier
             .clip(RoundedCornerShape(7.dp))
             .background(bg)
-            .combinedClickable(
-                onClick = onClick,
-                onDoubleClick = onSplit,
-                onLongClick = onMerge,
+            .chipGestures(
+                onTap = onClick,
+                onDoubleTap = onSplit,
+                onLongPress = onMerge,
             )
+            .semantics {
+                role = Role.Button
+                onClick(label = null) { onClick(); true }
+                onLongClick(label = null) { onMerge(); true }
+            }
             .padding(horizontal = 10.dp, vertical = 7.dp)
     ) {
         Text(

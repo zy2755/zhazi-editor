@@ -1,0 +1,2 @@
+修复点选/取消选词块时的明显延迟：原来 combinedClickable 会把单击拖到双击判定窗口（约 300ms）结束才触发，现改为自定义手势，单击在手指抬起时立即响应；双击拆字与长按合并保持不变。
+Fix the noticeable delay when selecting/deselecting chips: combinedClickable previously deferred the single tap until the double-tap detection window (~300ms); replaced with a custom gesture that fires single taps immediately on release. Double-tap split and long-press merge are unchanged.
